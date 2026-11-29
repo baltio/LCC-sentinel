@@ -4,6 +4,22 @@ Historique des sessions et des changements réalisés. Le détail des bumps de v
 applicative reste dans `versions/CHANGELOG.txt` (source exhaustive) — ce journal résume le
 contexte et les décisions de chaque session, ce que le changelog ne capture pas.
 
+## 2026-11-29 — v2.0.48
+
+- Bug à bord : statuts des équipes FIRE / FTA…PT4 modifiés sur la tablette OSC non appliqués sur
+  Sentinel 4 (seule la notification s'affichait) ; l'inverse fonctionnait. Cause : les dates de
+  modification (fusion « la plus récente gagne ») venaient de l'horloge BRUTE de chaque appareil ;
+  la tablette retardant sur le PC serveur, ses modifications étaient jugées plus anciennes.
+- Synchronisation des horloges, référence = PC serveur : Sentinel 4, LCC OSC et Mustering datent
+  leurs modifications (touch, messages envoyés, chrono O2, pointages, statuts d'embarcation,
+  check-list) avec l'heure du serveur, mesurée sur HEARTBEAT_ACK / AUTH_OK / FULL_STATE (1re mesure
+  appliquée directement, puis lissage). Mustering envoie désormais un HEARTBEAT toutes les 15 s.
+- Sentinel 4 ne recalcule plus son décalage sur les messages RELAYÉS (ils portent l'heure de
+  l'appareil émetteur : une tablette en retard faussait aussi l'horloge du poste).
+- Le serveur envoie son fuseau (`tzOffsetMin`) dans HEARTBEAT_ACK et AUTH_OK : l'horloge du bandeau
+  (Sentinel 4, OSC) et l'heure des notes / messages OSC affichent l'heure locale du PC serveur, même
+  si le fuseau d'une tablette est mal réglé.
+
 ## 2026-11-28 — v2.0.47
 
 - Incident à bord (PC DESKTOP-T4UB014) : après la mise à jour v2.0.44, un ancien ZIP v2.0.39 a été

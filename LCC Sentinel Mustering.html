@@ -1475,6 +1475,21 @@ function normalize(s) { return (s||'').toString().toLowerCase().normalize('NFD')
      Enabled from Settings (host/port/token + the "live mode" switch). All Mustering tablets share
      one PIN (server-side PINS['mustering'], ship-specific, shown in the server console); each tablet's own identity (safety number/role) rides
      in payload.profile on AUTH, so the server's client list still shows who's who. */
+/* Horloge alignée sur le PC serveur (référence commune Sentinel 4 / OSC / Mustering). Les pointages,
+   statuts d'embarcation et check-list sont comparés entre tablettes par leur heure : avec l'horloge
+   brute de chaque tablette, une tablette en retard voyait ses saisies jugées « plus anciennes ».
+   Décalage mesuré sur l'horodatage des messages du serveur (HEARTBEAT_ACK, FULL_STATE, AUTH_OK). */
+var SERVER_CLOCK_OFFSET_MS = 0;
+var SERVER_CLOCK_SYNCED = false;
+function syncedNow() { return Date.now() + (SERVER_CLOCK_OFFSET_MS || 0); }
+function noteServerTime(ts) {
+  const serverMs = typeof ts === 'number' ? ts : Date.parse(ts || '');
+  if (!Number.isFinite(serverMs)) return;
+  const measured = serverMs - Date.now();
+  SERVER_CLOCK_OFFSET_MS = SERVER_CLOCK_SYNCED ? Math.round(SERVER_CLOCK_OFFSET_MS * 0.8 + measured * 0.2) : Math.round(measured);
+  SERVER_CLOCK_SYNCED = true;
+}
+
 const SyncAdapter = {
   mode: 'mock-local', // 'mock-local' | 'connecting' | 'live'
   clientId: Math.random().toString(36).slice(2) + Date.now().toString(36),
@@ -1512,6 +1527,8 @@ const SyncAdapter = {
     });
     this.send('presence', { online: true });
     setInterval(() => this.send('presence', { online: true }), 15000);
+    // Heure du serveur (référence de toutes les applis) : HEARTBEAT -> HEARTBEAT_ACK horodaté, voir noteServerTime.
+    setInterval(() => { if (this.ws && this.ws.readyState === 1) { try { this.ws.send(JSON.stringify({ type: 'HEARTBEAT', payload: {} })); } catch(e) {} } }, 15000);
     setInterval(() => this.cleanupPeers(), 5000);
     if (STATE.serverConfig.enabled && STATE.serverConfig.host) this.connectLive();
   },
@@ -1591,6 +1608,7 @@ const SyncAdapter = {
     this.reconnectTimer = setTimeout(() => { if (STATE.serverConfig.enabled) this.connectLive(); }, 5000);
   },
   dispatchLive(msg) {
+    if (msg && msg.ts && (msg.type === 'HEARTBEAT_ACK' || msg.type === 'FULL_STATE' || msg.type === 'AUTH_OK')) noteServerTime(msg.ts);
     switch (msg.type) {
       case 'AUTH_OK': {
         // A RESET CRUISE happened while this tablet was offline: if its local check-ins predate it
@@ -1646,10 +1664,10 @@ const SyncAdapter = {
   },
 
   send(type, payload) {
-    const msg = { type, payload, from: STATE.currentUserNumber || null, clientId: this.clientId, ts: Date.now(), nonce: Math.random().toString(36).slice(2) };
+    const msg = { type, payload, from: STATE.currentUserNumber || null, clientId: this.clientId, ts: syncedNow(), nonce: Math.random().toString(36).slice(2) };
     if (this.mode === 'live' && this.ws && this.ws.readyState === WebSocket.OPEN) {
       const wireType = { checkin_update: 'MUSTER_UPDATE', craft_status_update: 'MUSTER_UPDATE', chat_message: 'CHAT_MESSAGE' }[type] || ('MUSTERING_' + type.toUpperCase());
-      try { this.ws.send(JSON.stringify({ type: wireType, payload, user: STATE.currentUserNumber || null, ts: Date.now() })); } catch(e) {}
+      try { this.ws.send(JSON.stringify({ type: wireType, payload, user: STATE.currentUserNumber || null, ts: syncedNow() })); } catch(e) {}
       return;
     }
     try { localStorage.setItem(BUS_KEY, JSON.stringify(msg)); } catch(e) {}
@@ -2242,7 +2260,7 @@ function checklistItemLabel(itemId) {
 }
 
 function setChecklistItem(itemId, status, note) {
-  STATE.checklist[itemId] = { status, note: note || '', ts: Date.now(), byUser: STATE.currentUserNumber };
+  STATE.checklist[itemId] = { status, note: note || '', ts: syncedNow(), byUser: STATE.currentUserNumber };
   saveState();
   renderChecklist();
   renderChecklistDot();
@@ -2497,7 +2515,7 @@ function applyStatus(listId, personId, to) {
   if (from === to) return;
   STATE.statuses[listId][personId] = to;
 
-  const entry = { kind:'checkin', ts: Date.now(), listId, personId, name: fullName(person), sn: person.sn, cabin: person.cabin, from, to, byUser: STATE.currentUserNumber, remote:false };
+  const entry = { kind:'checkin', ts: syncedNow(), listId, personId, name: fullName(person), sn: person.sn, cabin: person.cabin, from, to, byUser: STATE.currentUserNumber, remote:false };
   STATE.history.unshift(entry);
   if (STATE.history.length > 500) STATE.history.length = 500;
   saveState();
@@ -2729,9 +2747,9 @@ function getCraftStatusStyle(status) {
 function setCraftStatus(craftId, status) {
   STATE.craftStatus[craftId] = status;
   if (!STATE.craftStatusTs) STATE.craftStatusTs = {};
-  STATE.craftStatusTs[craftId] = Date.now();
+  STATE.craftStatusTs[craftId] = syncedNow();
   saveState();
-  SyncAdapter.send('craft_status_update', { kind:'craft_status', ts: Date.now(), craftId, status, byUser: STATE.currentUserNumber });
+  SyncAdapter.send('craft_status_update', { kind:'craft_status', ts: syncedNow(), craftId, status, byUser: STATE.currentUserNumber });
   showToast(`${craftId} status → ${status.toUpperCase()}`);
   renderList();
 }
@@ -2741,7 +2759,7 @@ SyncAdapter.on('craft_status_update', (msg) => {
   if (!e || !e.craftId) return;
   STATE.craftStatus[e.craftId] = e.status;
   if (!STATE.craftStatusTs) STATE.craftStatusTs = {};
-  STATE.craftStatusTs[e.craftId] = e.ts || Date.now();
+  STATE.craftStatusTs[e.craftId] = e.ts || syncedNow();
   saveState();
   const cur = LISTS[STATE.currentListId];
   if (cur && cur.craftId === e.craftId) renderList();
@@ -2911,7 +2929,7 @@ function renderChat() {
 function sendChat(text) {
   text = (text || '').trim();
   if (!text) return;
-  const msg = { ts: Date.now(), from: STATE.currentUserNumber, txt: text };
+  const msg = { ts: syncedNow(), from: STATE.currentUserNumber, txt: text };
   STATE.chat.push(msg);
   if (STATE.chat.length > 300) STATE.chat.shift();
   saveState();
@@ -2927,7 +2945,7 @@ SyncAdapter.on('chat_message', (msg) => {
   // any sender's shape lands as this tablet's own {ts,from,txt}.
   const p = msg.payload || {};
   const normalized = {
-    ts: p.ts || msg.ts || Date.now(),
+    ts: p.ts || msg.ts || syncedNow(),
     from: p.from || msg.from || msg.user || '?',
     txt: p.txt || p.text || '',
   };

@@ -384,6 +384,13 @@ def get_local_ip():
         pass
     return '127.0.0.1'
 
+def server_tz_offset_min():
+    """Decalage horaire du PC serveur en minutes (ex. +60 en hiver a Paris) : les applis affichent
+    l'heure LOCALE du PC serveur, meme si le fuseau d'une tablette est mal regle."""
+    off = datetime.now().astimezone().utcoffset()
+    return int(off.total_seconds() // 60) if off is not None else 0
+
+
 def now_iso():
     # Millisecond resolution matters: this timestamp becomes shared_snapshot_meta['updatedAt'],
     # which clients compare against their own per-field "last touched" clocks to decide whether
@@ -790,7 +797,8 @@ async def handler(ws, path='/'):
                     # Repondre AUTH_OK au nouveau client
                     await send_to(ws, {
                         'type': 'AUTH_OK',
-                        'payload': {'clientId': cid, 'clients': client_list, 'cruiseId': cruise['id']},
+                        'payload': {'clientId': cid, 'clients': client_list, 'cruiseId': cruise['id'],
+                                    'tzOffsetMin': server_tz_offset_min()},
                         'ts': now_iso(),
                     })
                     log.info(f'[OK] AUTH: {display_name} / {role} ({cid}) - {ip}')
@@ -879,7 +887,9 @@ async def handler(ws, path='/'):
                     }, exclude=ws)
 
             elif mtype == 'HEARTBEAT':
-                await send_to(ws, {'type': 'HEARTBEAT_ACK', 'ts': now_iso()})
+                # Heure de reference de toutes les applis = celle de CE PC serveur : ts (UTC) pour aligner
+                # leurs horloges, tzOffsetMin pour afficher l'heure locale du PC serveur partout.
+                await send_to(ws, {'type': 'HEARTBEAT_ACK', 'ts': now_iso(), 'payload': {'tzOffsetMin': server_tz_offset_min()}})
 
             elif mtype == 'ALARM_ACTIVATE':
                 alarm_type = (msg.get('payload') or {}).get('alarmType')

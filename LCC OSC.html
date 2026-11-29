@@ -792,13 +792,36 @@ setInterval(() => PersistOSC.save(), 2000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) PersistOSC.save(); });
 window.addEventListener('pagehide', () => PersistOSC.save());
 
-function nowTime(){ return new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'}); }
+// Heure affichée (notes, messages, horloge) = heure LOCALE du PC serveur, voir serverWallClock().
+function nowTime(){ const w = serverWallClock(); return w.date.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:w.timeZone}); }
 
 /* Records that `fields` on team `id` (in touched map `bucket`, e.g. STATE.touched.fireTeams)
    were just edited locally — call this from every mutator right before syncing. */
+/* Horloge alignée sur le serveur. Les dates de modification (fusion « la plus récente gagne » avec
+   LCC Sentinel 4) et les départs de chrono O2 étaient prises sur l'horloge BRUTE de la tablette : une
+   tablette en retard (pas d'heure réseau à bord, fuseau mal réglé) voyait toutes ses modifications
+   d'équipes jugées « plus anciennes » par Sentinel et ignorées (seule la notification s'affichait).
+   Décalage mesuré sur l'horodatage des messages du serveur (HEARTBEAT_ACK toutes les 5 s, FULL_STATE). */
+var SERVER_CLOCK_OFFSET_MS = 0;
+var SERVER_CLOCK_SYNCED = false;
+var SERVER_TZ_OFFSET_MIN = null;   // fuseau du PC serveur (HEARTBEAT_ACK / AUTH_OK)
+function syncedNow(){ return Date.now() + (SERVER_CLOCK_OFFSET_MS || 0); }
+/* Date à formater avec { timeZone } : heure locale du PC serveur, quel que soit le fuseau de la tablette. */
+function serverWallClock(){
+  if (typeof SERVER_TZ_OFFSET_MIN !== 'number') return { date: new Date(syncedNow()), timeZone: undefined };
+  return { date: new Date(syncedNow() + SERVER_TZ_OFFSET_MIN * 60000), timeZone: 'UTC' };
+}
+function noteServerTime(ts){
+  const serverMs = Date.parse(ts || '');
+  if (!Number.isFinite(serverMs)) return;
+  const measured = serverMs - Date.now();
+  SERVER_CLOCK_OFFSET_MS = SERVER_CLOCK_SYNCED ? Math.round(SERVER_CLOCK_OFFSET_MS * 0.8 + measured * 0.2) : Math.round(measured);
+  SERVER_CLOCK_SYNCED = true;
+}
+
 function touchFields(bucket, id, fields){
   bucket[id] = bucket[id] || {};
-  const now = Date.now();
+  const now = syncedNow();
   fields.forEach(f => { bucket[id][f] = now; });
 }
 
@@ -906,11 +929,11 @@ const UI = {
   },
   initClock(){
     const tick = () => {
-      const d = new Date();
+      const w = serverWallClock(), d = w.date;
       const t = document.getElementById('header-time');
       const dt = document.getElementById('header-date');
-      if (t) t.textContent = d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
-      if (dt) dt.textContent = d.toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short'}).toUpperCase();
+      if (t) t.textContent = d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:w.timeZone});
+      if (dt) dt.textContent = d.toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short',timeZone:w.timeZone}).toUpperCase();
     };
     tick(); setInterval(tick, 1000);
   },
@@ -1383,7 +1406,7 @@ const NetOSC = {
   },
   send(data){
     const profile = this.getStoredProfile();
-    const packet = { ...data, ts: new Date().toISOString(), user: profile.name || 'OSC' };
+    const packet = { ...data, ts: new Date(syncedNow()).toISOString(), user: profile.name || 'OSC' };
     if (this.authenticated && this.ws && this.ws.readyState === WebSocket.OPEN) this.sendRaw(packet);
     else { this.offlineQueue.push(packet); if (this.offlineQueue.length > 200) this.offlineQueue.shift(); }
   },
@@ -1423,6 +1446,8 @@ const NetOSC = {
     this.send({ type:'STATE_SYNC', payload:{ snapshot } });
   },
   handleMessage(msg){
+    if (msg && msg.ts && (msg.type === 'HEARTBEAT_ACK' || msg.type === 'FULL_STATE' || msg.type === 'AUTH_OK')) noteServerTime(msg.ts);
+    if (msg && msg.payload && typeof msg.payload.tzOffsetMin === 'number') SERVER_TZ_OFFSET_MIN = msg.payload.tzOffsetMin;
     switch(msg.type){
       case 'AUTH_OK': {
         // RESET CRUISE fait pendant que la tablette était hors réseau : effacer les données locales
@@ -1477,7 +1502,7 @@ const NetOSC = {
       case 'HEARTBEAT_ACK':
         break;
       case 'OSC_TEAM_UPDATE': {
-        const tsMs = msg.ts ? new Date(msg.ts).getTime() : Date.now();
+        const tsMs = msg.ts ? new Date(msg.ts).getTime() : syncedNow();
         this.applyTeamUpdatePayload(msg.payload, tsMs);
         break;
       }
@@ -1486,7 +1511,7 @@ const NetOSC = {
         // never handled here at all (fell through to default/ignored), so a station on Sentinel3
         // clicking COMPLETE/MISSING or checking someone in only reached LCC OSC via the periodic
         // ~5s full resync, never instantly. Same merge machinery as applySnapshot's fire branch.
-        const tsMs = msg.ts ? new Date(msg.ts).getTime() : Date.now();
+        const tsMs = msg.ts ? new Date(msg.ts).getTime() : syncedNow();
         const payload = msg.payload || {};
         if (Array.isArray(payload.teams)) STATE.meetingTeams = mergeTeamArray(STATE.meetingTeams, payload.teams, STATE.touched.meetingTeams, tsMs);
         if (payload.teamStatuses) STATE.meetingTeamStatuses = mergeDictByKey(STATE.meetingTeamStatuses, payload.teamStatuses, STATE.meetingTeamStatusesTouchedAt, tsMs, payload.teamStatusesTouchedAt);
@@ -1586,7 +1611,7 @@ const NetOSC = {
   },
   applyTeamUpdatePayload(payload, incomingUpdatedAt){
     if (!payload) return;
-    incomingUpdatedAt = incomingUpdatedAt || Date.now();
+    incomingUpdatedAt = incomingUpdatedAt || syncedNow();
     // Was a blind overwrite (STATE.fireTeams = payload.fireTeams) — no merge at all, meaning this
     // discrete broadcast could clobber a locally-newer edit made on THIS tablet in the same instant
     // another station's OSC_TEAM_UPDATE arrives. Same class of bug as the original fire-team
@@ -1857,7 +1882,7 @@ const Pages = {
 const MeetingOSC = {
   find(id){ return STATE.meetingTeams.find(t => t.id === id); },
   touch(id, ...fields){ touchFields(STATE.touched.meetingTeams, id, fields); },
-  touchStatus(id){ STATE.meetingTeamStatusesTouchedAt[id] = Date.now(); },
+  touchStatus(id){ STATE.meetingTeamStatusesTouchedAt[id] = syncedNow(); },
   getStatus(id){ return STATE.meetingTeamStatuses[id] || 'missing'; },
   setStatus(id, status){
     const t = this.find(id); if (!t) return;
@@ -1997,7 +2022,7 @@ const FireOSC = {
     t.memberStates = t.memberStates || {};
     this.touch(id, 'status', 'memberStates', 'o2Start');
     if (status === 'complete') [t.leader,t.partner,t.dresser].filter(Boolean).forEach(sn => t.memberStates[sn]='complete');
-    if (status === 'o2' && prev !== 'o2') { t.o2Start = Date.now(); this.startO2(id); }
+    if (status === 'o2' && prev !== 'o2') { t.o2Start = syncedNow(); this.startO2(id); }
     else if (status !== 'o2') this.stopO2(id);
     this.sync(id); Pages.renderActive();
   },
@@ -2054,7 +2079,7 @@ const FireOSC = {
   },
   updateO2Chrono(t){
     if (!t.o2Start) return;
-    const elapsed = Math.max(0, Math.floor((Date.now()-t.o2Start)/1000));
+    const elapsed = Math.max(0, Math.floor((syncedNow()-t.o2Start)/1000));
     const m = String(Math.floor(elapsed/60)).padStart(2,'0'), s = String(elapsed%60).padStart(2,'0');
     const pct = t.o2Duration ? (elapsed/(t.o2Duration*60))*100 : 0;
     const el = document.getElementById('osc-ftc-o2-time-'+t.id);
