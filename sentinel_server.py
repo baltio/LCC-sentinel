@@ -37,6 +37,7 @@ import shutil
 import subprocess
 import tempfile
 import zipfile
+import zlib
 from collections import defaultdict, deque
 import json
 import logging
@@ -495,14 +496,53 @@ def start_new_cruise(cruise_id, by):
     reset_state['guard_until'] = time.monotonic() + RESET_GUARD_S
     save_persistent_state(force=True)
 
-def build_full_state_payload():
+def lists_rev_of(lists):
+    """Empreinte des listes CREW / PAX (pour savoir si un client les a deja)."""
+    if not lists:
+        return ''
+    raw = json.dumps(lists, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')
+    return f'{len(raw)}-{zlib.crc32(raw):08x}'
+
+
+def build_full_state_payload(with_lists=True):
+    """with_lists=False : etat SANS les listes CREW / PAX (~230 Ko sur ~270 Ko), pour les clients qui ont
+    deja la version courante (meme listsRev). Les listes ne changent qu'a un import / une correction :
+    les renvoyer a chaque STATE_SYNC, a chaque poste, coutait reseau et ~40 ms de traitement par reception."""
+    snap = shared_snapshot
+    if not with_lists and isinstance(snap, dict) and 'lists' in snap:
+        snap = {k: v for k, v in snap.items() if k != 'lists'}
     return {
         'cruiseId': cruise['id'],
         'alarms': {k: {'active': v is not None, 'startTime': v} for k, v in alarms.items()},
         'logBuffer': log_buffer[-50:],
-        'snapshot': shared_snapshot,
+        'snapshot': snap,
         'snapshotMeta': shared_snapshot_meta,
     }
+
+
+async def send_full_state(targets):
+    """FULL_STATE a chaque client : avec les listes seulement s'il n'a pas deja leur version courante."""
+    rev = (shared_snapshot or {}).get('listsRev', '') if isinstance(shared_snapshot, dict) else ''
+    full = light = None
+    for t in targets:
+        info = clients.get(t)
+        if info is None:
+            continue
+        needs = info.get('listsRev') != rev
+        if needs:
+            full = full or json.dumps({'type': 'FULL_STATE', 'payload': build_full_state_payload(True), 'ts': now_iso()}, ensure_ascii=False)
+            data = full
+        else:
+            light = light or json.dumps({'type': 'FULL_STATE', 'payload': build_full_state_payload(False), 'ts': now_iso()}, ensure_ascii=False)
+            data = light
+        try:
+            await t.send(data)
+            PERF['bytesOut'] += len(data); PERF['msgOut'] += 1
+            PERF['fullStateWithLists' if needs else 'fullStateLight'] += 1
+            if needs:
+                info['listsRev'] = rev
+        except Exception:
+            pass
 
 def load_persistent_state():
     global shared_snapshot, shared_snapshot_meta
@@ -530,6 +570,8 @@ def load_persistent_state():
 
     if isinstance(data.get('snapshot'), dict):
         shared_snapshot = data['snapshot']
+        if isinstance(shared_snapshot, dict) and shared_snapshot.get('lists') and not shared_snapshot.get('listsRev'):
+            shared_snapshot['listsRev'] = lists_rev_of(shared_snapshot['lists'])
 
     if isinstance(data.get('snapshotMeta'), dict):
         shared_snapshot_meta = data['snapshotMeta']
@@ -630,9 +672,71 @@ async def peer_sync_loop():
         await push_state_to_peer()
         await asyncio.sleep(PEER_INTERVAL)
 
+# ── Compteurs de performance (outil ANALYSE_PERFORMANCE.bat, route /api/perf, PC serveur uniquement) ──
+PERF = {'since': None, 'msgIn': defaultdict(int), 'bytesIn': 0, 'bytesOut': 0, 'msgOut': 0,
+        'fullStateWithLists': 0, 'fullStateLight': 0, 'loopLagMaxMs': 0.0, 'loopLagSumMs': 0.0, 'loopLagSamples': 0}
+
+
+def process_memory_mb():
+    """Memoire (working set) de CE processus serveur, en Mo — Windows (psapi) ; None ailleurs."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        class PMC(ctypes.Structure):
+            _fields_ = [('cb', wintypes.DWORD), ('PageFaultCount', wintypes.DWORD),
+                        ('PeakWorkingSetSize', ctypes.c_size_t), ('WorkingSetSize', ctypes.c_size_t),
+                        ('QuotaPeakPagedPoolUsage', ctypes.c_size_t), ('QuotaPagedPoolUsage', ctypes.c_size_t),
+                        ('QuotaPeakNonPagedPoolUsage', ctypes.c_size_t), ('QuotaNonPagedPoolUsage', ctypes.c_size_t),
+                        ('PagefileUsage', ctypes.c_size_t), ('PeakPagefileUsage', ctypes.c_size_t)]
+        pmc = PMC(); pmc.cb = ctypes.sizeof(PMC)
+        k32 = ctypes.windll.kernel32
+        k32.GetCurrentProcess.restype = wintypes.HANDLE   # pseudo-handle -1 : sans restype, tronque en 32 bits
+        k32.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(PMC), wintypes.DWORD]
+        if k32.K32GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(pmc), pmc.cb):
+            return round(pmc.WorkingSetSize / 1048576, 1)
+    except Exception:
+        pass
+    return None
+
+
+async def loop_lag_monitor():
+    """Retard de la boucle asyncio (1 mesure / s) : un retard eleve = serveur sature (messages traites
+    en retard pour TOUS les postes)."""
+    while True:
+        t0 = time.monotonic()
+        await asyncio.sleep(1.0)
+        lag = max(0.0, (time.monotonic() - t0 - 1.0) * 1000)
+        PERF['loopLagMaxMs'] = max(PERF['loopLagMaxMs'], lag)
+        PERF['loopLagSumMs'] += lag
+        PERF['loopLagSamples'] += 1
+
+
+def build_perf_status():
+    snap = shared_snapshot if isinstance(shared_snapshot, dict) else {}
+    try:
+        snap_bytes = len(json.dumps(snap, ensure_ascii=False).encode('utf-8'))
+        lists_bytes = len(json.dumps(snap.get('lists'), ensure_ascii=False).encode('utf-8')) if snap.get('lists') else 0
+    except Exception:
+        snap_bytes = lists_bytes = None
+    n = PERF['loopLagSamples'] or 1
+    return {
+        'version': INSTALL_INFO.get('version'),
+        'since': PERF['since'], 'now': now_iso(), 'startedAt': server_started_at,
+        'clients': get_client_list(),
+        'memoryMb': process_memory_mb(),
+        'snapshotBytes': snap_bytes, 'listsBytes': lists_bytes, 'listsRev': snap.get('listsRev', ''),
+        'msgIn': dict(PERF['msgIn']), 'bytesIn': PERF['bytesIn'], 'bytesOut': PERF['bytesOut'], 'msgOut': PERF['msgOut'],
+        'fullStateWithLists': PERF['fullStateWithLists'], 'fullStateLight': PERF['fullStateLight'],
+        'loopLagMaxMs': round(PERF['loopLagMaxMs'], 1), 'loopLagAvgMs': round(PERF['loopLagSumMs'] / n, 2),
+        'stateFileBytes': STATE_FILE.stat().st_size if STATE_FILE.exists() else None,
+    }
+
+
 async def send_to(ws, message: dict):
     try:
-        await ws.send(json.dumps(message, ensure_ascii=False))
+        data = json.dumps(message, ensure_ascii=False)
+        await ws.send(data)
+        PERF['bytesOut'] += len(data); PERF['msgOut'] += 1
     except Exception:
         pass
 
@@ -643,6 +747,7 @@ async def broadcast(message: dict, exclude=None):
     if not targets:
         return
     data = json.dumps(message, ensure_ascii=False)
+    PERF['bytesOut'] += len(data) * len(targets); PERF['msgOut'] += len(targets)
     await asyncio.gather(
         *(ws.send(data) for ws in targets),
         return_exceptions=True
@@ -722,6 +827,7 @@ async def handler(ws, path='/'):
                 continue
 
             mtype = msg.get('type', '')
+            PERF['bytesIn'] += len(raw); PERF['msgIn'][mtype] += 1
             info  = clients.get(ws, {})
 
             # ── Authentification ─────────────────────────────────────────────
@@ -826,6 +932,8 @@ async def handler(ws, path='/'):
                     'payload': build_full_state_payload(),
                     'ts': now_iso(),
                 })
+                if isinstance(shared_snapshot, dict):
+                    info['listsRev'] = shared_snapshot.get('listsRev', '')
                 log.debug(f'[SYNC] -> {cid}')
 
             elif mtype == 'RESET_CRUISE':
@@ -869,6 +977,21 @@ async def handler(ws, path='/'):
                         continue
                 snapshot = payload.get('snapshot')
                 if isinstance(snapshot, dict):
+                    prev_lists = shared_snapshot.get('lists') if isinstance(shared_snapshot, dict) else None
+                    prev_rev = shared_snapshot.get('listsRev', '') if isinstance(shared_snapshot, dict) else ''
+                    if 'lists' in snapshot:
+                        # Listes envoyees : nouvelle version (ancien client sans listsRev : empreinte calculee ici).
+                        snapshot['listsRev'] = snapshot.get('listsRev') or lists_rev_of(snapshot.get('lists'))
+                        info['listsRev'] = snapshot['listsRev']
+                    else:
+                        # Listes non renvoyees (inchangees chez ce client) : garder celles du serveur.
+                        if prev_lists is not None:
+                            snapshot['lists'] = prev_lists
+                            snapshot['listsRev'] = prev_rev
+                        elif snapshot.get('listsRev'):
+                            # Le serveur ne les a pas (redemarrage sans etat, RESET...) : les redemander.
+                            snapshot['listsRev'] = ''
+                            await send_to(ws, {'type': 'LISTS_NEEDED', 'ts': now_iso()})
                     shared_snapshot = snapshot
                     shared_snapshot_meta = {'updatedBy': cid, 'updatedAt': now_iso()}
                     mark_state_dirty()
@@ -880,11 +1003,8 @@ async def handler(ws, path='/'):
                     # everyone. mark_state_dirty() + the periodic autosave_loop (every
                     # AUTOSAVE_INTERVAL=5s, one write regardless of client count) already guarantees
                     # the same worst-case data-loss window on an ungraceful shutdown.
-                    await broadcast({
-                        'type': 'FULL_STATE',
-                        'payload': build_full_state_payload(),
-                        'ts': now_iso(),
-                    }, exclude=ws)
+                    await send_full_state([t for t, i in list(clients.items())
+                                           if i.get('authenticated') and t is not ws])
 
             elif mtype == 'HEARTBEAT':
                 # Heure de reference de toutes les applis = celle de CE PC serveur : ts (UTC) pour aligner
@@ -1273,6 +1393,13 @@ def start_http_server(use_https=False, host=None, port=None, network_https=None)
             # genere quand meme des liens/QR utilisables par les tablettes (IP LAN + ports reseau),
             # pas des liens "localhost" qui ne menent nulle part depuis une tablette.
             # Etat complet pour la console serveur : uniquement depuis CE PC (journal, IP des postes).
+            if self.path.split('?', 1)[0] == '/api/perf':
+                # Mesures pour ANALYSE_PERFORMANCE.bat : PC serveur uniquement, sans codes PIN.
+                if self.client_address[0] not in ('127.0.0.1', '::1'):
+                    self._json_reply(403, {'ok': False})
+                    return
+                self._json_reply(200, build_perf_status())
+                return
             if self.path.split('?', 1)[0] == '/api/server-status':
                 if self.client_address[0] not in ('127.0.0.1', '::1'):
                     self.send_response(403)
@@ -1606,6 +1733,8 @@ async def main():
         autosave_task = asyncio.create_task(autosave_loop())
         peer_task = asyncio.create_task(peer_sync_loop()) if PEER_HOST else None
         diag_task = asyncio.create_task(diagnostic_report_loop())
+        PERF['since'] = now_iso()
+        lag_task = asyncio.create_task(loop_lag_monitor())
         if PEER_HOST:
             log.info(f'[PEER-SYNC] Actif vers {PEER_HOST}:{PEER_PORT} toutes les {PEER_INTERVAL}s')
         print(f'\n  Serveur actif - en attente de connexions...\n')

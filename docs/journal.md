@@ -4,6 +4,31 @@ Historique des sessions et des changements réalisés. Le détail des bumps de v
 applicative reste dans `versions/CHANGELOG.txt` (source exhaustive) — ce journal résume le
 contexte et les décisions de chaque session, ce que le changelog ne capture pas.
 
+## 2026-11-29 — v2.0.49
+
+- Bilan perf du PC serveur (Chrome ~1400 Mo / 45 %, ~25 % CPU) reproduit en test (CDP, temps réel) :
+  ~25 % de CPU au repos sur toutes les pages, dont 0,2 % de JavaScript — le reste = animations CSS
+  redessinées en continu. Sans animations : 0,9 %.
+- Neige décorative (34 flocons bandeau + 55 accueil, dégradé + drop-shadow) désactivée par défaut ;
+  option par poste dans CONFIG > AFFICHAGE (`oe_ui_snow`, conservée par le RESET).
+- Animations d'alerte passées en opacité seule (gérée par le GPU) avec halo fixe : compteur MISSING
+  (Muster, ~20 % CPU), muster-added-blink, fire-pulse (cartes d'alarme actives, équipes sous O2).
+  Reflet « huile » de la carte Pollution figé (~10 %). Bandeau « réseau coupé » : liseré rouge fixe
+  au lieu d'animer tout le fond (~8 %), le bouton réseau clignote toujours.
+  Résultat mesuré : ~1 % de CPU au repos sur HOME / FIRE / MUSTER / PLANS, alarme FIRE active comprise.
+- Diaporama de l'accueil : photos 8K (jusqu'à 170 Mo en mémoire chacune, ~400 Mo au total) remplacées
+  par des copies 1920 px (`assets/img/general/slides/`, 1,4 Mo, ~43 Mo en mémoire) ; seule la photo
+  affichée et la suivante sont chargées. Le paquet de mise à jour embarque ce dossier.
+- Listes CREW / PAX (~230 Ko sur ~270 Ko d'état) envoyées seulement quand elles changent : empreinte
+  `listsRev` ; le serveur garde ses listes si un STATE_SYNC n'en contient pas, envoie le FULL_STATE
+  sans listes aux clients qui ont déjà la version courante (`send_full_state`), et demande les listes
+  (`LISTS_NEEDED`) s'il ne les a pas. Sentinel les renvoie une fois à chaque connexion. Test serveur
+  réel : 22 Ko → 0,2 Ko par état échangé hors changement de listes.
+- Nouvel outil `ANALYSE_PERFORMANCE.bat` (`lanceur/analyse_perf.ps1`) : mesure 60 s du système, de
+  Chrome par type de processus, du serveur Python et de ses compteurs internes (nouvelle route
+  locale `/api/perf` : messages par type, Ko envoyés, états avec / sans listes, retard de la boucle,
+  mémoire), autres programmes gourmands, verdict. Sans codes PIN.
+
 ## 2026-11-29 — v2.0.48
 
 - Bug à bord : statuts des équipes FIRE / FTA…PT4 modifiés sur la tablette OSC non appliqués sur

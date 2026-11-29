@@ -57,7 +57,7 @@ $FichiersAppli = @('index.html', 'LCC sentinel 4.html', 'LCC sentinel 3.html', '
                    'manifest.json', 'manifest-osc.json', 'manifest-mustering.json',
                    'sw.js', 'sw-osc.js', 'sw-mustering.js', 'sentinel_server.py',
                    'INSTALLER_LCC_SENTINEL.bat', 'LANCER_LCC_SENTINEL.bat', 'ARRETER_SERVEUR.bat', 'METTRE_A_JOUR.bat',
-                   'CONSOLE_SERVEUR.bat', 'DIAGNOSTIC_SERVEUR.bat',
+                   'CONSOLE_SERVEUR.bat', 'DIAGNOSTIC_SERVEUR.bat', 'ANALYSE_PERFORMANCE.bat',
                    'LISEZ-MOI_INSTALLATION.txt')
 
 $WsPort         = 8765
@@ -483,6 +483,9 @@ function Invoke-PreparerMAJ {
     & robocopy (Join-Path $Root 'lanceur') (Join-Path $staging 'lanceur') /E /NFL /NDL /NJH /NJS /NP | Out-Null
     # Polices embarquees : petites, et necessaires si une ancienne installation ne les a pas encore.
     & robocopy (Join-Path $Root 'assets\fonts') (Join-Path $staging 'assets\fonts') /E /NFL /NDL /NJH /NJS /NP | Out-Null
+    # Photos du diaporama de l'accueil reduites a 1920 px (~1,4 Mo, v2.0.49) : absentes des installations
+    # plus anciennes, l'accueil resterait sans fond sans elles.
+    & robocopy (Join-Path $Root 'assets\img\general\slides') (Join-Path $staging 'assets\img\general\slides') /E /NFL /NDL /NJH /NJS /NP | Out-Null
     if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
     Compress-Archive -Path (Join-Path $staging '*') -DestinationPath $zip
     Remove-Item -LiteralPath $staging -Recurse -Force

@@ -62,3 +62,7 @@ E. EN CAS DE PROBLEME
    - Etat du serveur : icone "LCC SERVEUR - Console" (voir B).
    - Journaux : %LOCALAPPDATA%\LCC_Sentinel\logs
    - Tablettes non connectees : verifier qu'elles sont sur le Wi-Fi du bord et refaire C.1 / C.2.
+   - Le serveur ne demarre pas : DIAGNOSTIC_SERVEUR.bat (rapport DIAGNOSTIC_LCC_SENTINEL.txt sur le Bureau).
+   - PC lent : ANALYSE_PERFORMANCE.bat, Sentinel 4 ouvert (mesure 60 s de Chrome + serveur, rapport
+     PERF_LCC_SENTINEL_<date>.txt sur le Bureau avec un verdict).
+   - La neige animee (CONFIG > AFFICHAGE) consomme ~15 a 25 % de processeur : la laisser desactivee.
