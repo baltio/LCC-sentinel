@@ -4,6 +4,14 @@ Historique des sessions et des changements réalisés. Le détail des bumps de v
 applicative reste dans `versions/CHANGELOG.txt` (source exhaustive) — ce journal résume le
 contexte et les décisions de chaque session, ce que le changelog ne capture pas.
 
+## 2026-11-30 — v2.0.50
+
+- Cabine PAX 634 (et S634) ajoutée à l'Assembly A (`PAX_ASSEMBLY_A_CABINS`, 75 cabines).
+- Rapport ANALYSE_PERFORMANCE du bord (v2.0.49) : CPU réglé (Chrome 3,7 %, serveur 0 %), mais Chrome
+  ~3,5 Go (GPU 2,1 Go, page 1,1 Go), attribué au plan général 7177 × 17067 chargé deux fois (PLANS et
+  carte PONT DU FEU). Découpage par pont et plan allégé proposés, écartés par l'utilisateur : la
+  résolution actuelle du plan est conservée.
+
 ## 2026-11-29 — v2.0.49
 
 - Bilan perf du PC serveur (Chrome ~1400 Mo / 45 %, ~25 % CPU) reproduit en test (CDP, temps réel) :
