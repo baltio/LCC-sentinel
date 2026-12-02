@@ -486,6 +486,8 @@ function Invoke-PreparerMAJ {
     # Photos du diaporama de l'accueil reduites a 1920 px (~1,4 Mo, v2.0.49) : absentes des installations
     # plus anciennes, l'accueil resterait sans fond sans elles.
     & robocopy (Join-Path $Root 'assets\img\general\slides') (Join-Path $staging 'assets\img\general\slides') /E /NFL /NDL /NJH /NJS /NP | Out-Null
+    # Fond de l'ecran de demarrage reduit a 1920 px (v2.0.51, ~0,3 Mo au lieu de 16 Mo / ~180 Mo en memoire).
+    Copy-Item -LiteralPath (Join-Path $Root 'assets\img\general\splash_bg_1920.jpg') -Destination (Join-Path $staging 'assets\img\general')
     if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
     Compress-Archive -Path (Join-Path $staging '*') -DestinationPath $zip
     Remove-Item -LiteralPath $staging -Recurse -Force

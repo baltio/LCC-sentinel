@@ -4,6 +4,48 @@ Historique des sessions et des changements réalisés. Le détail des bumps de v
 applicative reste dans `versions/CHANGELOG.txt` (source exhaustive) — ce journal résume le
 contexte et les décisions de chaque session, ce que le changelog ne capture pas.
 
+## 2026-12-02 — v2.0.52
+
+- CONFIG : onglet LISTES placé en premier ; boutons d'onglets nettement agrandis (14 px, 48 px de haut).
+- ABANDON : cartes LIFEBOAT refaites sur le modèle des cartes CREW ASSEMBLY STATION de MUSTER, plus
+  hautes et aérées : statut en 4 boutons en haut (STBY = `standby`, READY TO EMBARK WITH GUIDES =
+  `preparing`, EMBARKING = `embarkation`, LAUNCHED = `launched`), CREW IN CHARGE (LB1 105 121 123 213 /
+  LB2 106 120 122 214 / LB3 107 205 113 115 215 / LB4 108 104 112 116 212, à vérifier → présent →
+  absent, `craft.leaderStates`, synchronisé avec l'état), répartition CREW / PAX en grand, comptes PAX
+  (📋 liste), comptes CREW (📋 liste, NON LISTED CREW, COMPLETE CREW), jauge EMBARKED (capacité
+  retirée de la carte), bouton LIFEBOAT NOT AVAILABLE / AVAILABLE AGAIN. Statut par défaut des
+  lifeboats : STBY. Ancien statut « ready » (tablette) affiché en badge. Mustering : « Preparing »
+  renommé « Ready to embark (guides) ».
+- La règle globale `.tbtn { … !important }` réduisait tous les boutons « tbtn » à 9 px : la carte
+  Lifeboat utilise ses propres classes (`.lb-btn`, `.lb-input`).
+- MUSTER > popup MISSING CREW (assembly A / B) : onglets NON BRAVO TEAM / BRAVO TEAM ONLY / ALL CREW
+  façon onglets de navigateur (`.browser-tabs`) ; bouton COMPLETE … en vert plein, texte blanc, vérifié
+  en mode nuit et en mode jour.
+
+## 2026-12-02 — v2.0.51
+
+- Recherche de la cause de la lenteur (« avant il ne l'était pas ») avec un banc de mesure (serveur réel
+  + Chrome piloté, profilage CPU) :
+  - Cause principale : le plan DCP de la page FLOOD (4967 × 7021 px, ~140 Mo décodé) était chargé au
+    démarrage (FloodModule.init) et REDESSINÉ EN ENTIER à chaque état reçu du réseau
+    (refreshVisualState), page FLOOD cachée comprise (depuis la v2.0.37). Mesure : 20 états reçus page
+    FIRE = 10,6 s de calcul ; après correction 0,6 s. Le DCP n'est plus chargé ni dessiné que page
+    FLOOD affichée.
+  - Mini-plan PONT DU FEU (réactivé en v2.0.44 : le mode AUTO ne marchait pas avant) et panneaux PLANS
+    redessinés à chaque état reçu, page cachée comprise, à partir du plan entier 7177 × 17067 : ils ne
+    sont plus dessinés que page affichée (dessin en attente fait à l'ouverture de la page).
+  - Synchronisation des icônes OSC ⇄ Sentinel (v2.0.44) mise hors de cause : Sentinel + OSC connectés
+    au vrai serveur, aucun échange au repos (HEARTBEAT seuls) ; une modification OSC = 1
+    OSC_TEAM_UPDATE + 2 STATE_SYNC puis plus rien (pas de ping-pong).
+- `PlanImageStore` : plan général partagé par PLANS et PONT DU FEU, décodé une fois et découpé en une
+  image par pont à PLEINE résolution (11 ponts, ~260 Mo) ; le plan entier (~490 Mo) est libéré et la
+  carte graphique ne reçoit plus que le pont dessiné. Repère inchangé (pixels du plan d'origine) :
+  rendu comparé au pixel près avant / après, meilleur alignement à 0 px (seul le lissage diffère).
+  Zone hors découpage (zones importées, pont sans zones) découpée à la demande. OSC non modifiée.
+- Écran de démarrage : fond 8192 × 5464 (~180 Mo décodé) remplacé par une copie 1920 px
+  (`assets/img/general/splash_bg_1920.jpg`, embarquée dans le ZIP de mise à jour) ; l'écran est
+  retiré de la page après le démarrage.
+
 ## 2026-11-30 — v2.0.50
 
 - Cabine PAX 634 (et S634) ajoutée à l'Assembly A (`PAX_ASSEMBLY_A_CABINS`, 75 cabines).
