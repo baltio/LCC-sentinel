@@ -4,6 +4,73 @@ Historique des sessions et des changements réalisés. Le détail des bumps de v
 applicative reste dans `versions/CHANGELOG.txt` (source exhaustive) — ce journal résume le
 contexte et les décisions de chaque session, ce que le changelog ne capture pas.
 
+## 2026-12-03 — v2.0.62
+
+- LOG — types (filtre) : liste construite d'après le LOG (types connus + types reçus d'autres
+  applis), avec compteurs. ALL coche tout, NONE décoche tout (avant : NONE = aucun filtre = tout
+  affiché). Choix mémorisé par poste (`oe_log_cat_excluded`), un type nouveau arrive coché.
+  « ALARM (début / fin) » n'était jamais écrit dans le LOG : c'est maintenant le filtre des lignes
+  « X ACTIVATED » / « X — END OF ALARM », quelle que soit leur catégorie.
+- LOG — corrections : le filtre était perdu à chaque nouvelle entrée (`render()` affichait tout) ;
+  tri par heure sur l'horodatage complet (et non « HH:MM:SS », faux sur plusieurs jours), tri
+  utilisateur / action / catégorie puis du plus récent au plus ancien ; ✕ EFFACER enregistre le LOG
+  vidé (il revenait au rechargement) ; deux entrées dans la même milliseconde avaient le même id
+  (sélection commune, et l'une écartée comme doublon sur les autres postes) → id unique croissant.
+- LOG — lignes : boutons ☑ TOUT (lignes affichées) et ☐ AUCUN, nombre de lignes cochées affiché.
+- LOG — 📦 EXPORTER LOG : tout le LOG en cours dans un fichier archive .json (format des ARCHIVES,
+  rapport compris). ⬆ IMPORTER LOG : .json (archive, export JSON) ou .csv Sentinel → « AJOUTER AUX
+  ARCHIVES » (LOG en cours inchangé) ou « FUSIONNER » dans le LOG en cours (doublons ignorés, ordre
+  chronologique). `LogArchiveModule.buildArchive` / `storeArchive` partagés avec l'archivage.
+- Équipe posée sur le plan : ligne LOG « TEAM: Location -> … » en catégorie FIRE, sans le préfixe
+  « OSC — » (`OSCModule.updateLoc(..., { fromPlan: true })`).
+- Témoin de synchro par poste : le serveur joint à chaque HEARTBEAT_ACK (5 s) l'âge du dernier
+  message de chaque poste (`seenAgoS`) et de sa dernière donnée (`dataAgoS`). Liste des postes
+  (panneau réseau et CONFIG > RÉSEAU) : « à jour · vu il y a 3 s · dernière donnée 13:02:11 »,
+  « ⚠ muet depuis … » (orange > 25 s, rouge > 60 s) ; barre du haut « 3 poste(s) · ⚠ 1 muet(s) ».
+  Nécessite le nouveau sentinel_server.py (ancien serveur : affichage d'avant).
+- Test automatique : `TESTER_APPLI.bat` / `lanceur/smoke_test.py` — ouvre les 3 applis dans
+  Chrome/Edge sans fenêtre, passe sur chaque page, relève les erreurs JavaScript, contrôle LOG /
+  filtre / import-export / équipes / rapport, captures dans %TEMP%\sentinel_smoke. À lancer avant
+  chaque version.
+
+## 2026-12-03 — v2.0.61
+
+- Interface Noël (HOME) : suppression des flocons animés (canvas à 20 i/s retiré, plus aucune boucle
+  JavaScript). Nouveau paysage fixe en SVG (`ChristmasTheme.sceneSvg`) : phare rouge et blanc enneigé
+  dont le feu clignote et dont le faisceau alterne gauche / droite (animation CSS en paliers), sapin
+  avec neige sur les branches, cadeaux, sol en congères, flocons posés dans le ciel. Seules animations
+  restantes : guirlande et feu du phare (opacité, arrêtées hors de la page HOME).
+
+## 2026-12-03 — v2.0.60
+
+- FIRE : historique des déplacements des équipes. Chaque nouvelle position d'une FIRE TEAM ou
+  PROTECTION TEAM ajoute une ligne horodatée « 📍 lieu » dans la liste des événements de sa card
+  (`CharcotSentinel.teamLocationNote`), quelle que soit la source : saisie dans Location, 📍 sélection
+  sur plan, icône de l'équipe (F1-F4 / P1-P4) posée ou déplacée sur le plan (PONT DU FEU ou PLANS, via
+  `syncTeamLocationsFromMarkers`), page OSC. Même lieu ressaisi ou effacé : pas de ligne. Notes
+  horodatées à l'heure synchronisée (`FireModule.nowMs`) et propagées aux autres postes (`touch
+  'notes'`). La ligne « … : Location -> … » du LOG général est inchangée.
+
+## 2026-12-03 — v2.0.59
+
+- ABANDON : la liste PAX d'une carte Lifeboat (📋 de la section PAX) a la même bascule
+  ☰ NAME LIST / ▦ COMPACT que la liste CREW (`craftPopupMode` partagé). NAME LIST : cabine · noms
+  (liste PAX importée) + Present / Missing (« Missing + » ajoute un absent si la cabine a plusieurs
+  PAX) ; COMPACT : pastille par cabine qui boucle 0 → 4 absents. Les absents PAX restent comptés par
+  cabine (`paxCabinCounts`) : l'ancienne grille basculait `missingPaxEntries`, jamais relu pour les
+  PAX, et n'affichait donc pas l'état.
+- RAPPORT : plus aucune entrée SYSTEM / NETWORK (connexions, archives, réglages), quelle que soit
+  la source (LOG en direct, filtre, archive).
+- RAPPORT : carte PÉRIODE DU RAPPORT. Le LOG n'est vidé que par le RESET complet (qui efface aussi
+  les listes) et contient donc souvent plusieurs drills. Début :
+  - Auto (défaut) : dernière alarme « … ACTIVATED » déclenchée alors qu'aucune autre n'était active
+    (« … — END OF ALARM » et la remise à zéro des urgences ferment l'épisode) ;
+  - Heure choisie : à partir de (date + heure), jusqu'à (facultatif) ;
+  - Tout le journal ;
+  - ▶ DÉPART = MAINTENANT : nouveau drill sans RESET.
+  Appliquée aussi à l'archivage du rapport et à la comparaison avec les drills archivés.
+- RESET : conserve aussi `oe_ui_xmas` et `oe_report_thresholds` (réglages du poste).
+
 ## 2026-12-03 — v2.0.58
 
 - Rapport de drill — exploitation des données (`ReportAnalytics`, carte ANALYSE DU DRILL, sections

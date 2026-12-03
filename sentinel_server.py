@@ -613,6 +613,10 @@ def get_client_list():
             'ip':       info.get('ip', ''),
             'profileId':info.get('profileId', ''),
             'since':    info.get('since', ''),
+            # Temoin de synchro : secondes depuis le dernier message recu de ce poste (tout message,
+            # HEARTBEAT compris) et depuis sa derniere donnee (STATE_SYNC, mise a jour, LOG...).
+            'seenAgoS': round(time.monotonic() - info['lastSeenMono'], 1) if info.get('lastSeenMono') else None,
+            'dataAgoS': round(time.monotonic() - info['lastDataMono'], 1) if info.get('lastDataMono') else None,
         }
         for ws, info in list(clients.items())
         if info.get('authenticated') and info.get('profileId') != 'relay'
@@ -829,6 +833,10 @@ async def handler(ws, path='/'):
             mtype = msg.get('type', '')
             PERF['bytesIn'] += len(raw); PERF['msgIn'][mtype] += 1
             info  = clients.get(ws, {})
+            _mono = time.monotonic()
+            info['lastSeenMono'] = _mono
+            if mtype not in ('HEARTBEAT', 'AUTH', 'REQUEST_SYNC'):
+                info['lastDataMono'] = _mono
 
             # ── Authentification ─────────────────────────────────────────────
             if mtype == 'AUTH':
@@ -1009,7 +1017,8 @@ async def handler(ws, path='/'):
             elif mtype == 'HEARTBEAT':
                 # Heure de reference de toutes les applis = celle de CE PC serveur : ts (UTC) pour aligner
                 # leurs horloges, tzOffsetMin pour afficher l'heure locale du PC serveur partout.
-                await send_to(ws, {'type': 'HEARTBEAT_ACK', 'ts': now_iso(), 'payload': {'tzOffsetMin': server_tz_offset_min()}})
+                await send_to(ws, {'type': 'HEARTBEAT_ACK', 'ts': now_iso(),
+                                   'payload': {'tzOffsetMin': server_tz_offset_min(), 'clients': get_client_list()}})
 
             elif mtype == 'ALARM_ACTIVATE':
                 alarm_type = (msg.get('payload') or {}).get('alarmType')
