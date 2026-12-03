@@ -4,6 +4,23 @@ Historique des sessions et des changements réalisés. Le détail des bumps de v
 applicative reste dans `versions/CHANGELOG.txt` (source exhaustive) — ce journal résume le
 contexte et les décisions de chaque session, ce que le changelog ne capture pas.
 
+## 2026-12-03 — v2.0.54
+
+- Essai à bord sur l'écran 4K : les cartes de la page ABANDON ne tenaient pas sans défilement.
+  Cartes LIFEBOAT réduites de 30 % (échelle 0,875 × CONFIG > AFFICHAGE au lieu de 1,25) et
+  ajustement automatique `AbandonModule.fitLifeboatCards()` : si la page déborde encore, le facteur
+  `--lb-fit` (0,6 à 1) réduit le texte, les marges et la hauteur des boutons des cartes ; recalculé à
+  chaque rendu et au redimensionnement de la fenêtre. Vérifié, préréglage 4K : 3840 × 2160 → tient
+  sans réduction ; 2560 × 1440 (4K avec mise à l'échelle Windows 150 %) → facteur 0,74, tient.
+
+## 2026-12-02 — v2.0.53
+
+- ABANDON, cartes LIFEBOAT : ligne « starboard · DK05 · ASSEMBLY A » retirée. L'échelle de texte des
+  cartes était fixée à 1,25 : avec le préréglage 4K (150 %) elles devenaient plus petites que le reste
+  de l'écran. Elle vaut désormais 1,25 × l'échelle de CONFIG > AFFICHAGE (`--app-font-scale`, posé par
+  UISettings.apply). Vérifié en 3840 × 2160, préréglage 4K : carte entière visible (~1080 px de haut
+  sur ~2065), rescue boats / liferafts en dessous sans défilement.
+
 ## 2026-12-02 — v2.0.52
 
 - CONFIG : onglet LISTES placé en premier ; boutons d'onglets nettement agrandis (14 px, 48 px de haut).
