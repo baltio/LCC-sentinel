@@ -4,6 +4,108 @@ Historique des sessions et des changements réalisés. Le détail des bumps de v
 applicative reste dans `versions/CHANGELOG.txt` (source exhaustive) — ce journal résume le
 contexte et les décisions de chaque session, ce que le changelog ne capture pas.
 
+## 2026-12-03 — v2.0.58
+
+- Rapport de drill — exploitation des données (`ReportAnalytics`, carte ANALYSE DU DRILL, sections
+  cochables, ajoutées aux exports dans l'ordre : tableau principal → temps clés → SOLAS → absents &
+  victimes → chronologie → équipements → comparaison → plans → signatures → annexe participation) :
+  - Export Word / PDF à la mise en forme des rapports du bord : Arial 12, libellés gras / valeurs
+    italiques, TYPE OF DRILL sur fond rouge, annonces gras-italique avec « CODE BRAVO » blanc sur
+    rouge (« CODE DELTA » blanc sur bleu 00B0F0), code couleur des équipes (feu / absents / victimes
+    rouge, protection orange ED7D31, LSA / évacuation / OSC vert 00B050, médical violet 7030A0,
+    machine FFC000), « Fire is OUT » en gras, en-têtes des signatures grisés D9D9D9. Colorisation
+    commune Word / PDF (`ReportAnalytics.richLine`). Icônes optionnelles par type de ligne (📢 🚨 🧯 🏁
+    ⚠️ 🧑‍🚒 🚑 ⛴ 🚪 🛡 👥 💧 🚧).
+  - Temps clés (alarme, annonces, 1re / dernière équipe complète, BA, évacuation, Fire is OUT, fins,
+    assemblées, embarcations) avec le temps écoulé depuis l'alarme.
+  - Contrôle SOLAS 3.5.2 / 3.4.1 : preuve cherchée dans le LOG, statut modifiable (fait / non fait /
+    N/A), « to check » sinon.
+  - Absents (fonction depuis la liste d'équipage : « missing #217 (Reeferman) », ajoutée aussi dans la
+    séquence) avec durée jusqu'à « present » / équipe complète ; victimes avec délai de prise en charge.
+  - Équipements à remettre en état (SOLAS 3.5.3) : BA par équipe feu + durées O₂, Ultrafog, NOVEC,
+    DCP, pompes, QCV, portes, ventilation, électricité, embarcations lancées.
+  - Chronologie des équipes (image canvas, statuts colorés, annonces / fin en pointillés).
+  - Brouillon de débriefing (bouton ⚙ Brouillon auto) par règles à seuils réglables
+    (`oe_report_thresholds`) : équipe complète, toutes équipes, O₂, prise en charge victime, absent.
+  - Comparaison avec les 5 derniers drills du même type archivés (moyenne, écart).
+  - Annexe participation : équipage × statut MUSTER / ABANDON / DRILL EXCUSED.
+  - Capture du plan automatique à la 2e annonce ; plans numérotés « Plan n » et référencés dans la
+    séquence (« see plan n »).
+  - Archivage : le formulaire du rapport est stocké dans l'archive du LOG, les captures dans
+    IndexedDB `oe_report_archives` ; 📝 RAPPORT depuis une archive propose de le restaurer.
+- Interface Noël (CONFIG > AFFICHAGE, `oe_ui_xmas`, réglage du poste) — page HOME uniquement :
+  guirlande qui scintille (opacité en paliers), sapin, cadeaux, lueur chaude, vœux dans le bandeau,
+  cartes « enneigées », neige sur un seul canvas à 20 i/s mise en pause hors de HOME / onglet caché.
+  Mesuré : 0,023 ms par image (~0,05 % de processeur), contre ~25 % pour l'ancienne neige DOM.
+
+## 2026-12-03 — v2.0.57
+
+- Moments clés du drill (`DrillEvents`, page FIRE colonne checklist + page ABANDON) :
+  - Checklist « Activate Emergency Alarm + announcement » / « Second announcement » : le LOG reçoit
+    le texte de l'annonce composé depuis la situation, format des rapports : `1st Announcement by
+    OOW: "For drill x3, CODE BRAVO x3, location <local> – DK5 MVZ3 x3". First actions done by OOW.`
+    et `2nd Announcement by Staff Captain: "…, meeting point …, staircase Bravo & Charlie available,
+    fire locker 1 not available, MVZ 4 Deck 6, 5 & 4 to be evacuated."`. Bouton DRILL / REAL
+    (`oe_drill_mode`) : « For drill » retiré en incident réel.
+  - 🔥 FIRE IS OUT : ligne seule (le drill peut continuer : recherche de victimes, refroidissement).
+  - 🏁 END OF CODE BRAVO (fin de l'exercice / de l'incident) ; 🏁 END OF GENERAL CREW DRILL (page
+    ABANDON), écrit aussi automatiquement quand tous les lifeboats disponibles sont LAUNCHED.
+    Rapport : TIME OF THE END = ce marqueur (Fire seul → CODE BRAVO ; avec General crew → General).
+- Captures du plan pour le rapport (`FireDeckMiniMap.captureImage`, `ReportSnapshots` en IndexedDB,
+  locales au poste) : pont entier 2400 px, zones colorées, local en feu, icônes d'équipes ; 📸 PLAN
+  (légende demandée), automatique à FIRE IS OUT et END OF CODE BRAVO. Rapport : section PLAN
+  SNAPSHOTS (légende, inclure / exclure, supprimer), images dans le PDF et le .docx (après le
+  tableau, avant les signatures, comme les photos des rapports Word). NOUVEAU RAPPORT les efface.
+  `_computeCrop` factorisé depuis `render`.
+- LOG : libellés d'équipes au style des rapports (`CharcotSentinel.teamStatusText` : « Engine Team
+  complete », « First Intervention: missing #217 », « FIRE TEAM ALPHA: on BA (O₂ chrono started) ») ;
+  plus de « Navigation → PAGE » ; statut d'embarcation venu d'une tablette écrit une seule fois ;
+  lancement d'un lifeboat en paire écrit une seule fois.
+- Rapport : lignes de pointage individuel (#123 present, PAX … boarded…) hors séquence (restent dans
+  le LOG), sauf absents / victimes ; champs pré-remplis non retouchés mis à jour avec les données
+  (`form._auto`).
+- Tests : copie de l'app servie par un petit serveur HTTP local + Chrome headless en temps réel (le
+  temps virtuel de `--virtual-time-budget` ne laisse pas décoder le plan général).
+
+## 2026-12-03 — v2.0.56
+
+- Revue de ce qui est écrit dans le LOG (129 appels `CharcotSentinel.log`), pour la séquence du
+  rapport de drill. Corrigé :
+  - Champs de situation FIRE (lieu, meeting point, ventilation, Ultrafog, QCV, électricité,
+    casualties) : le LOG n'écrivait que « Fire Sit — fire-xxx: updated at hh:mm:ss » à la 1re frappe,
+    jamais la valeur. Désormais `FireSit.logFieldValue` écrit « Fire location: Main Galley – Deck 5
+    MVZ 3 », « Meeting point: … », « Ventilation stopped[: zones] »… 2,5 s après la dernière saisie,
+    une fois par valeur (`_loggedValues`, vidé au reset croisière). Plus de ligne « updated at ».
+  - Zones d'évacuation : « Evacuation DK 4 MVZ 4: IN PROGRESS / EVACUATED / removed », « Evacuation
+    zones: reset » (rien n'était écrit avant).
+  - Alarmes : « CODE BRAVO ACTIVATED » / « CODE BRAVO — END OF ALARM » (code du bord depuis
+    OE_CONFIG.emergencyCodes) en catégorie FIRE / FLOOD / MUSTER / ABANDON… au lieu de SYSTEM, qui
+    les excluait du rapport. Effet de bord voulu : diffusées aux autres postes (LOG_ENTRY) ; la
+    réception distante (`activateAlarmLocal`) ne logue pas, donc pas de doublon.
+  - NOVEC en anglais.
+- Vérifié en Chrome headless (copie de l'app + script) : séquence attendue, pas de doublon sur
+  valeur identique.
+
+## 2026-12-03 — v2.0.55
+
+- CONFIG > RAPPORT refait sur le modèle des rapports Word du bord (exemples CODE BRAVO 09-10 à 20-11
+  et CODE DELTA + GENERAL CREW 03-11) : texte SOLAS (§3.5 fire / §3.4.1 abandon selon le type),
+  DATE / TIME, SHIP POSITION, OFFICERS IN CHARGE (Staff Captain + Safety Officer), TYPE OF DRILL
+  (« FIRE DRILL – <LOCAL> »), SCENARIO, STARTING SEQUENCE, IMMEDIATE ACTIONS, MEETING POINT,
+  EVACUATED ZONE, ACCESS CONTROL (Delta / General crew seulement), EXCLUDED FROM DRILL, SEQUENCE
+  OF THE DRILL (`HHhMM: texte`), TIME OF THE END OF THE DRILL, DEBRIEFING / FEEDBACK, SUGGESTIONS,
+  signatures Safety Officer / Staff Captain / Master. Rapport en anglais, interface en français.
+- Décisions : EXCLUDED FROM DRILL = DRILL EXCUSED + crew ASHORE (`AbandonModule.crewDirectory`) ;
+  STARTING SEQUENCE = cases (Smoke detector / Manual call point / Call 8888 / Ultrafog / Second
+  detection / Flooding sensors) qui composent la phrase + texte libre ; export Word .docx (OOXML
+  généré dans le navigateur, zip sans compression, sans librairie) + PDF à l'impression.
+- Pré-remplissage des champs vides seulement, depuis la page FIRE (lieu + DECK/MVZ, meeting point,
+  zones d'évacuation regroupées par MVZ, FSD fermés, Ultrafog) / FLOOD (lieu, meeting point) et le
+  LOG (séquence hors SYSTEM / NETWORK et hors « Fire Sit — …: updated at »). Bouton ↻ par champ
+  pour recalculer, « RE-PRÉ-REMPLIR (écrase) », « NOUVEAU RAPPORT » (garde les noms).
+  Formulaire conservé dans `localStorage` (`oe_report_form_v2`). Tableau du journal : écran seulement.
+- À faire : revoir quelles actions de l'interface sont écrites dans le LOG (qualité de la séquence).
+
 ## 2026-12-03 — v2.0.54
 
 - Essai à bord sur l'écran 4K : les cartes de la page ABANDON ne tenaient pas sans défilement.
